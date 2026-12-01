@@ -83,7 +83,7 @@ let tabulatorOptions={
 		headerFilter:true,
 		headerTooltip:true,
 //		hozAlign: 'right',
-		tooltip:true,         //show tool tips on cells
+		tooltip:_tooltipText,	// as text: Tabulator would write the value with innerHTML
 		headerSortTristate:true,
 	},
 
@@ -1128,6 +1128,9 @@ function _sorterRam(a, b, aRow, bRow, column, dir, sorterParams){
 }
 
 
+function _tooltipText(e, cell, onRendered) {
+	return TooltipText(e, cell, onRendered);
+}
 function _formatLink(cell, params, onRendered) {
 	return FormatterLink(cell, params, onRendered);
 }
