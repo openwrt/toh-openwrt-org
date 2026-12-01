@@ -846,7 +846,7 @@ function buildUserPresets(type){// type= 'features' or 'columns'
 		else{
 			name=+i;
 		}
-		html +='<a href="#" class="toh-upreset-but '+myclass+'" data-key="'+i+'" data-type="'+type+'">'+name+'</a>';
+		html +='<a href="#" class="toh-upreset-but '+myclass+'" data-key="'+i+'" data-type="'+type+'">'+tohAttr(name)+'</a>';
 	}
 	$(sel).html(html);
 }
@@ -1762,7 +1762,7 @@ $(document).ready(function () {
 					$preset.fadeOut(50).fadeIn(250);	// .shake(50,5,2);
 					storePresetCookie(type,num,name);
 					exit();
-					$preset.html(name).removeClass('toh-used').addClass('toh-used');
+					$preset.text(name).removeClass('toh-used').addClass('toh-used');
 					setPresetSelectedClass(type,num)
 					myLogStr('saved');
 				}
@@ -2260,7 +2260,7 @@ function CellPopupModel(e, cell, onRendered) {
 	var data = cell.getData();
 	var contents = "<div class='toh-details-border'>" +
 		"<div class='toh-details-head'>" +
-			"<b class='toth-details-title'>" + data.brand + " - " + data.model + "</b>" +
+			"<b class='toth-details-title'>" + tohAttr(data.brand) + " - " + tohAttr(data.model) + "</b>" +
 			"<div class='toh-details-close'><i class='fa fa-solid fa-circle-xmark'></i></div>" +
 		"</div>" +
 		"<div class='toh-details-content'>";
@@ -2278,7 +2278,9 @@ function CellPopupModel(e, cell, onRendered) {
 			// Get column definition and raw value
 			var col = getMyColumnDefinition(field);
 			var value = data[field];
-			var formatter = (columnMap[field] || { getDefinition: () => col }).getDefinition().formatter || ((cell) => cell.getValue());
+			// a column without a formatter shows its value as text, escaped here
+			var formatter = (columnMap[field] || { getDefinition: () => col }).getDefinition().formatter
+				|| ((cell) => { const v=cell.getValue(); return v == null ? v : tohAttr(v); });
 
 			// add label
 			var mycol=JSON.parse(JSON.stringify(col)); //object deep copy
@@ -2374,6 +2376,46 @@ function CellPopupModel(e, cell, onRendered) {
 
 // Tabulator: Columns Formatters ##############################################################################################
 
+// Every cell of toh.json comes from a wiki page that anyone can edit, so a
+// value is text and has to be escaped before it goes into HTML.
+
+// Escape a value for HTML text and for an attribute in either quote
+function tohAttr(v){
+	return String(v)
+		.replace(/&/g,'&amp;')
+		.replace(/"/g,'&quot;')
+		.replace(/'/g,'&#39;')
+		.replace(/</g,'&lt;')
+		.replace(/>/g,'&gt;');
+}
+
+// A URL for an href, or '' when its scheme is not http(s) or ftp(s)
+function tohSafeUrl(v){
+	// The browser ignores tab, CR and LF in a URL, so "java\tscript:" is
+	// javascript: to it. Control characters go before the scheme is read.
+	const s=String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g,'').trim();
+	if(s === '' || s === '#'){
+		return s;
+	}
+	const scheme=s.match(/^([a-z][a-z0-9+.\-]*):/i);
+	if(!scheme){
+		return s;					// relative, or a search term after a prefix
+	}
+	// ftp too: some stock firmware links in the data use it
+	return /^(https?|ftps?)$/i.test(scheme[1]) ? s : '';
+}
+
+// The cell tooltip, as a text node
+function TooltipText(e, cell, onRendered){
+	const v=cell.getValue();
+	if(v === null || v === undefined || v === ''){
+		return '';				// false would make Tabulator print the word
+	}
+	const el=document.createElement('div');
+	el.textContent=Array.isArray(v) ? v.join(', ') : String(v);
+	return el;
+}
+
 // --------------------------------------------------------
 function FormatterLink(cell, params, onRendered) {
 	let		url		= params.url !=null ? params.url : cell.getValue();
@@ -2414,7 +2456,11 @@ function FormatterLink(cell, params, onRendered) {
 		const ttip = params.ttip !=null ? params.ttip+device : '';
 		const label= params.label !=null ? params.label : '';
 		const icon = params.icon !=null ? '<i class="fa-fw '+params.icon+'"></i> ' : '';
-		return '<a href="' + prefix+url + '" target="_blank" title="'+ttip+'" class="tlink '+field+'">' + icon + label + '</a>'
+		const href = tohSafeUrl(prefix + url);
+		if(!href){
+			return '';
+		}
+		return '<a href="' + tohAttr(href) + '" target="_blank" title="'+tohAttr(ttip)+'" class="tlink '+field+'">' + icon + tohAttr(label) + '</a>'
 	} 
 	return '';
 }
@@ -2454,7 +2500,7 @@ function FormatterEditHwData(cell, formatterParams, onRendered) {
 	var value = cell.getRow().getData().deviceid;
 	var title = "Edit " + cell.getRow().getData().model;
 	if (value && value.length > 0) {
-		return '<a href="' + _maketHwDataUrl(value)  + '" target="_blank" title="'+title+'"><i class="fa-solid fa-pencil"></i></a>';
+		return '<a href="' + tohAttr(_maketHwDataUrl(value))  + '" target="_blank" title="'+tohAttr(title)+'"><i class="fa-solid fa-pencil"></i></a>';
 	} 
 	return value;
 }
@@ -2498,6 +2544,10 @@ function FormatterImages(cell, formatterParams, onRendered) {
 				generic=true;
 				return;
 			}
+			url=tohSafeUrl(url);
+			if(!url){
+				return;
+			}
 			urls.push(url);
 
 			// preload images --------
@@ -2517,14 +2567,14 @@ function FormatterImages(cell, formatterParams, onRendered) {
 			if(generic){
 				return '<span class="cell-image generic" title="No picture for this device"><i class="fa-fw fa-regular fa-image"></i></span> ';
 			}
-			return arr;
+			return '';
 		}
 
 		// A handful of devices carry up to six pictures, and one icon each
 		// overflowed the column. One icon stands for the whole set instead, with
 		// the count on it, and the lightbox pages through them.
-		var out='<a href="' + urls[0] + '" target="_blank" class="cell-image"';
-		out +=' data-images="' + urls.join(' ') + '"';
+		var out='<a href="' + tohAttr(urls[0]) + '" target="_blank" class="cell-image"';
+		out +=' data-images="' + tohAttr(urls.join(' ')) + '"';
 		out +=' title="' + (urls.length > 1 ? urls.length + ' pictures' : 'Picture') + '">';
 		out +='<i class="fa-fw fa-solid fa-image"></i>';
 		if(urls.length > 1){
@@ -2533,7 +2583,7 @@ function FormatterImages(cell, formatterParams, onRendered) {
 		out +='</a> ';
 		return out;
 	}
-	return arr;
+	return arr == null ? arr : tohAttr(arr);
 }
 
 // --------------------------------------------------------
@@ -2541,7 +2591,7 @@ function FormatterCleanEmpty(cell, formatterParams, onRendered) {
 	var value = cell.getValue();
 	if (value && value.length > 0) {
 		value=value.replace(/-/g,'');
-		return value;
+		return tohAttr(value);
 	} 
 	return "";
 }
@@ -2550,6 +2600,7 @@ function FormatterCleanEmpty(cell, formatterParams, onRendered) {
 function FormatterCleanWords(cell, formatterParams, onRendered) {
 	var value = cell.getValue();
 	if (value && value.length > 0) {
+		value=tohAttr(value);
 		value=value.replace(/more than/g,'&gt;'); // for GPIOs
 		value=value.replace(/Qualcomm Atheros/g,'Atheros'); //  for CPU
 		return value;
@@ -2569,12 +2620,12 @@ function FormatterArray(cell, formatterParams, onRendered) {
 			if(done){
 				out +=" + ";
 			}
-			out +=value;
+			out +=tohAttr(value);
 			done=true;
 		});
 		return out;
 	}
-	return arr;
+	return arr == null ? arr : tohAttr(arr);
 }
 // --------------------------------------------------------
 function FormatterYesNo(cell, formatterParams, onRendered) {
